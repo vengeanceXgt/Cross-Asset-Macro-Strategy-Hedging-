@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cross-Asset Macro Relative Value & FX Hedging Strategy</title>
+    <!-- Google Fonts: Outfit and JetBrains Mono for a sleek quant look -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div class="glass-bg"></div>
+    <div class="glow-container">
+        <div class="glow-spot glow-blue"></div>
+        <div class="glow-spot glow-purple"></div>
+    </div>
+
+    <div class="app-container">
+        <!-- HEADER -->
+        <header class="app-header">
+            <div class="header-left">
+                <span class="badge">FICC Desk Simulator</span>
+                <h1>Cross-Asset Macro Relative Value & FX Hedging Strategy</h1>
+                <p class="subtitle">USDINR & Indian Sovereign Bonds (G-Sec) Quantitative Framework</p>
+            </div>
+            <div class="header-right">
+                <div class="connection-status">
+                    <span class="status-indicator online"></span>
+                    <span class="status-text">Quant Engine Online</span>
+                </div>
+                <div class="time-display" id="time-display">2026-07-05 16:14:08</div>
+            </div>
+        </header>
+
+        <!-- GLOBAL MACRO INPUTS PANEL -->
+        <section class="global-inputs-section glass-panel">
+            <div class="panel-header">
+                <h2><span class="icon">📈</span> Global Macro State Variables</h2>
+                <button class="btn btn-secondary btn-sm" id="btn-reset-global">Reset Defaults</button>
+            </div>
+            <div class="inputs-grid">
+                <div class="input-group">
+                    <label for="macro-spot">USDINR Spot Rate (S₀)</label>
+                    <div class="input-wrapper">
+                        <input type="number" id="macro-spot" value="83.50" step="0.05" min="70" max="100">
+                        <span class="unit">INR</span>
+                    </div>
+                </div>
+                <div class="input-group">
+                    <label for="macro-r-usd">US 10Y Treasury Yield (r_USD)</label>
+                    <div class="input-wrapper">
+                        <input type="number" id="macro-r-usd" value="4.20" step="0.05" min="0" max="15">
+                        <span class="unit">%</span>
+                    </div>
+                </div>
+                <div class="input-group">
+                    <label for="macro-r-inr">India 10Y G-Sec Yield (r_INR)</label>
+                    <div class="input-wrapper">
+                        <input type="number" id="macro-r-inr" value="7.00" step="0.05" min="0" max="15">
+                        <span class="unit">%</span>
+                    </div>
+                </div>
+                <div class="input-group">
+                    <label for="macro-vol">USDINR FX Implied Vol (σ)</label>
+                    <div class="input-wrapper">
+                        <input type="number" id="macro-vol" value="6.00" step="0.1" min="1" max="30">
+                        <span class="unit">%</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- NAVIGATION TABS -->
+        <nav class="app-tabs">
+            <button class="tab-btn active" data-tab="tab-spread-curves">Spread & Forward Curves</button>
+            <button class="tab-btn" data-tab="tab-options-pricing">Garman-Kohlhagen Options</button>
+            <button class="tab-btn" data-tab="tab-hedging-sim">Portfolio Hedging Simulator</button>
+            <button class="tab-btn" data-tab="tab-policy-pivot">Policy Stress Tester</button>
+        </nav>
+
+        <!-- TAB CONTENT AREA -->
+        <main class="tab-content">
+            <!-- TAB 1: SPREAD & CURVES -->
+            <div class="tab-pane active" id="tab-spread-curves">
+                <div class="dashboard-grid">
+                    <div class="col-left glass-panel">
+                        <div class="panel-header">
+                            <h3>Interest Rate Differentials & CIRP</h3>
+                        </div>
+                        <div class="metrics-row">
+                            <div class="metric-card">
+                                <div class="metric-label">Nominal Yield Spread</div>
+                                <div class="metric-value text-cyan" id="val-nominal-spread">2.80%</div>
+                                <div class="metric-desc">India 10Y minus US 10Y</div>
+                            </div>
+                            <div class="metric-card">
+                                <div class="metric-label">Theoretical Forward (1Y)</div>
+                                <div class="metric-value text-green" id="val-theory-forward-1y">85.74</div>
+                                <div class="metric-desc">Derived from CIRP parity</div>
+                            </div>
+                        </div>
+                        
+                        <div class="control-card">
+                            <label for="market-forward-1y" class="label-bold">Actual 1Y Market Forward Rate</label>
+                            <div class="input-wrapper input-large">
+                                <input type="number" id="market-forward-1y" value="85.45" step="0.05" min="70" max="100">
+                                <span class="unit">INR</span>
+                            </div>
+                            <p class="input-helper">Used to detect onshore volatility/capital control mispricing.</p>
+                        </div>
+
+                        <div class="control-card">
+                            <label for="ndf-premium-slider">NDF Premium Factor (Wedge)</label>
+                            <input type="range" id="ndf-premium-slider" min="0" max="1" step="0.05" value="0.25">
+                            <div class="slider-labels">
+                                <span>Low Wedge (+0.0%)</span>
+                                <span id="ndf-premium-label">+0.25%</span>
+                                <span>High NDF Premium</span>
+                            </div>
+                        </div>
+
+                        <div class="mispricing-results" id="mispricing-results-panel">
+                            <h4>Forward Points Analysis (12M Tenure)</h4>
+                            <div class="result-row">
+                                <span>Theoretical Forward Points:</span>
+                                <strong id="val-theory-points">+224.4 paise</strong>
+                            </div>
+                            <div class="result-row">
+                                <span>Market Forward Points:</span>
+                                <strong id="val-market-points">+195.0 paise</strong>
+                            </div>
+                            <div class="result-row">
+                                <span>Mispricing (Market - Theory):</span>
+                                <strong id="val-mispricing-points" class="text-rose">-29.4 paise</strong>
+                            </div>
+                            <div class="result-row">
+                                <span>Arbitrage Spread:</span>
+                                <strong id="val-arb-spread-bps" class="text-rose">-35.2 bps</strong>
+                            </div>
+                            <div class="status-alert alert-green" id="arb-status-msg">
+                                Arbitrage opportunity viable (Spread > 10 bps)
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-right glass-panel">
+                        <div class="panel-header">
+                            <h3>USDINR Forward Curves (Onshore actual vs NDF vs Parity)</h3>
+                        </div>
+                        <div class="chart-container">
+                            <canvas id="chart-forward-curves"></canvas>
+                        </div>
+                        <div class="table-container">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Tenor</th>
+                                        <th>CIRP Theoretical</th>
+                                        <th>Onshore Actual</th>
+                                        <th>Offshore NDF</th>
+                                        <th>NDF-Onshore Spread</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="table-curves-body">
+                                    <!-- Dynamic content -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 2: GARMAN-KOHLHAGEN OPTIONS -->
+            <div class="tab-pane" id="tab-options-pricing">
+                <div class="dashboard-grid">
+                    <div class="col-left glass-panel">
+                        <div class="panel-header">
+                            <h3>Option Parameterization</h3>
+                        </div>
+                        <div class="control-card">
+                            <div class="toggle-switch">
+                                <button class="switch-btn active" id="btn-opt-type-call">Call Option (Buy USD / Sell INR)</button>
+                                <button class="switch-btn" id="btn-opt-type-put">Put Option (Sell USD / Buy INR)</button>
+                            </div>
+                        </div>
+                        <div class="control-card">
+                            <label for="opt-strike">Strike Price (K)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="opt-strike" value="85.17" step="0.05">
+                                <span class="unit">INR</span>
+                            </div>
+                            <div class="btn-group-sm">
+                                <button class="btn btn-secondary btn-xs" id="btn-strike-atm">ATM (83.50)</button>
+                                <button class="btn btn-secondary btn-xs" id="btn-strike-2otm">2% OTM (85.17)</button>
+                                <button class="btn btn-secondary btn-xs" id="btn-strike-5otm">5% OTM (87.68)</button>
+                            </div>
+                        </div>
+                        <div class="control-card">
+                            <label for="opt-tenor">Tenor / Time to Expiry</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="opt-tenor" value="180" step="1">
+                                <span class="unit">Days</span>
+                            </div>
+                            <div class="btn-group-sm">
+                                <button class="btn btn-secondary btn-xs" id="btn-tenor-1m">1 Month</button>
+                                <button class="btn btn-secondary btn-xs" id="btn-tenor-3m">3 Months</button>
+                                <button class="btn btn-secondary btn-xs" id="btn-tenor-6m">6 Months</button>
+                                <button class="btn btn-secondary btn-xs" id="btn-tenor-12m">12 Months</button>
+                            </div>
+                        </div>
+                        <div class="control-card">
+                            <label for="opt-premium-pct-input">Manual Option Cost (simulation override)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="opt-premium-pct-input" value="1.05" step="0.05">
+                                <span class="unit">% of Principal</span>
+                            </div>
+                            <p class="input-helper">The options module automatically computes the premium, but you can override this for the portfolio simulator.</p>
+                        </div>
+                    </div>
+                    <div class="col-right glass-panel">
+                        <div class="panel-header">
+                            <h3>Garman-Kohlhagen Results</h3>
+                        </div>
+                        <div class="greeks-grid">
+                            <div class="greek-card price">
+                                <div class="card-label">Theoretical Premium</div>
+                                <div class="card-value text-green" id="opt-val-price">0.8752</div>
+                                <div class="card-desc">INR per USD principal</div>
+                                <div class="card-sub-desc" id="opt-val-price-pct">1.05% of notional</div>
+                            </div>
+                            <div class="greek-card">
+                                <div class="card-label">Delta (Δ)</div>
+                                <div class="card-value" id="opt-val-delta">0.3421</div>
+                                <div class="card-desc">NAV exposure per USD rate change</div>
+                            </div>
+                            <div class="greek-card">
+                                <div class="card-label">Gamma (Γ)</div>
+                                <div class="card-value" id="opt-val-gamma">0.0781</div>
+                                <div class="card-desc">Rate of change of Delta</div>
+                            </div>
+                            <div class="greek-card">
+                                <div class="card-label">Vega (ν)</div>
+                                <div class="card-value" id="opt-val-vega">0.1450</div>
+                                <div class="card-desc">Premium change per 1% change in vol</div>
+                            </div>
+                            <div class="greek-card">
+                                <div class="card-label">Theta (θ)</div>
+                                <div class="card-value" id="opt-val-theta">-0.0024</div>
+                                <div class="card-desc">Premium decay per calendar day (INR)</div>
+                            </div>
+                        </div>
+                        <div class="chart-container" style="height: 250px;">
+                            <canvas id="chart-option-payoff"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 3: PORTFOLIO HEDGING SIMULATOR -->
+            <div class="tab-pane" id="tab-hedging-sim">
+                <div class="simulation-overview-row glass-panel">
+                    <div class="overview-left">
+                        <h3>FII Capital Structure & Allocation Simulator</h3>
+                        <p>Simulating a <strong>$100,000,000 USD</strong> initial foreign portfolio allocation into 10-Year Indian Sovereign Bonds (G-Sec).</p>
+                    </div>
+                    <div class="overview-right flex-row">
+                        <div class="input-group">
+                            <label for="sim-horizon">Holding Period Horizon</label>
+                            <select id="sim-horizon">
+                                <option value="10">10 Days</option>
+                                <option value="30" selected>30 Days</option>
+                                <option value="90">90 Days</option>
+                                <option value="180">180 Days</option>
+                            </select>
+                        </div>
+                        <div class="input-group">
+                            <label for="sim-scenarios">Monte Carlo Iterations</label>
+                            <select id="sim-scenarios">
+                                <option value="2000">2,000 paths</option>
+                                <option value="10000" selected>10,000 paths</option>
+                                <option value="25000">25,000 paths</option>
+                            </select>
+                        </div>
+                        <button class="btn btn-primary" id="btn-run-simulation">Run Simulation</button>
+                    </div>
+                </div>
+
+                <div class="portfolio-cards-grid">
+                    <!-- TRANCHE 1: UNHEDGED -->
+                    <div class="portfolio-card glass-panel border-rose">
+                        <div class="tranche-header">
+                            <span class="tranche-label bg-rose">Tranche A</span>
+                            <h3>Unhedged G-Sec Allocation</h3>
+                        </div>
+                        <p class="tranche-desc">Long Indian G-Sec bonds. Complete exposure to USDINR currency volatility.</p>
+                        <div class="divider"></div>
+                        <div class="tranche-metrics">
+                            <div class="t-metric">
+                                <span class="t-label">Expected Net Return (Ann.)</span>
+                                <strong class="t-val text-white" id="sim-unhedged-return">7.00%</strong>
+                            </div>
+                            <div class="t-metric">
+                                <span class="t-label">Annualized Volatility</span>
+                                <strong class="t-val text-white" id="sim-unhedged-vol">6.23%</strong>
+                            </div>
+                            <div class="t-metric">
+                                <span class="t-label">Value-at-Risk (95% VaR)</span>
+                                <strong class="t-val text-rose" id="sim-unhedged-var">3.12%</strong>
+                            </div>
+                            <div class="t-metric">
+                                <span class="t-label">Expected Shortfall (CVaR)</span>
+                                <strong class="t-val text-rose" id="sim-unhedged-cvar">4.20%</strong>
+                            </div>
+                            <div class="t-metric">
+                                <span class="t-label">Max Simulated Loss</span>
+                                <strong class="t-val text-rose" id="sim-unhedged-maxloss">8.15%</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TRANCHE 2: LINEAR HEDGE -->
+                    <div class="portfolio-card glass-panel border-cyan">
+                        <div class="tranche-header">
+                            <span class="tranche-label bg-cyan">Tranche B</span>
+                            <h3>Linear Hedged (Forwards)</h3>
+                        </div>
+                        <p class="tranche-desc">Long Indian G-Sec + Short USDINR Forward Contract. Yield locked in. Zero FX risk.</p>
+                        <div class="divider"></div>
+                        <div class="tranche-metrics">
+                            <div class="t-metric">
+                                <span class="t-label">Expected Net Return (Ann.)</span>
+                                <strong class="t-val text-white" id="sim-linear-return">4.20%</strong>
+                            </div>
+                            <div class="t-metric">
+                                <span class="t-label">Annualized Volatility</span>
+                                <strong class="t-val text-white" id="sim-linear-vol">0.80%</strong>
+                            </div>
+                            <div class="t-metric">
+                                <span class="t-label">Value-at-Risk (95% VaR)</span>
+                                <strong class="t-val text-cyan" id="sim-linear-var">0.45%</strong>
+                            </div>
+                            <div class="t-metric">
+                                <span class="t-label">Expected Shortfall (CVaR)</span>
+                                <strong class="t-val text-cyan" id="sim-linear-cvar">0.60%</strong>
+                            </div>
+                            <div class="t-metric">
+                                <span class="t-label">Max Simulated Loss</span>
+                                <strong class="t-val text-cyan" id="sim-linear-maxloss">1.25%</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TRANCHE 3: ASYMMETRIC HEDGE -->
+                    <div class="portfolio-card glass-panel border-green">
+                        <div class="tranche-header">
+                            <span class="tranche-label bg-green">Tranche C</span>
+                            <h3>Asymmetric Hedged (Options)</h3>
+                        </div>
+                        <p class="tranche-desc">Long Indian G-Sec + OTM USDINR Call Option. Capped downside while retaining FX gains.</p>
+                        <div class="divider"></div>
+                        <div class="tranche-metrics">
+                            <div class="t-metric">
+                                <span class="t-label">Expected Net Return (Ann.)</span>
+                                <strong class="t-val text-white" id="sim-asym-return">5.85%</strong>
+                            </div>
+                            <div class="t-metric">
+                                <span class="t-label">Annualized Volatility</span>
+                                <strong class="t-val text-white" id="sim-asym-vol">2.45%</strong>
+                            </div>
+                            <div class="t-metric">
+                                <span class="t-label">Value-at-Risk (95% VaR)</span>
+                                <strong class="t-val text-green" id="sim-asym-var">1.10%</strong>
+                            </div>
+                            <div class="t-metric">
+                                <span class="t-label">Expected Shortfall (CVaR)</span>
+                                <strong class="t-val text-green" id="sim-asym-cvar">1.35%</strong>
+                            </div>
+                            <div class="t-metric">
+                                <span class="t-label">Max Simulated Loss</span>
+                                <strong class="t-val text-green" id="sim-asym-maxloss">2.10%</strong>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="dashboard-grid mt-4">
+                    <div class="col-full glass-panel">
+                        <div class="panel-header">
+                            <h3>Comparative Portfolio Payoff at Maturity</h3>
+                        </div>
+                        <div class="chart-container" style="height: 350px;">
+                            <canvas id="chart-portfolio-payoffs"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 4: POLICY PIVOT STRESS TEST -->
+            <div class="tab-pane" id="tab-policy-pivot">
+                <div class="policy-overview glass-panel">
+                    <h3>Macro Monetary Policy Pivot Stress Tester</h3>
+                    <p>Drag the sliders to simulate a coordinated monetary policy shift by the Federal Reserve and the RBI. The model transmits rate changes into bond yields, USDINR exchange rate shifts, and options volatility, detailing the immediate impact on portfolio Net Asset Value (NAV).</p>
+                    
+                    <div class="stress-presets">
+                        <span>Scenario Presets:</span>
+                        <button class="btn btn-secondary btn-xs" id="preset-hawkish-fed">Hawkish Fed Shock (+150 bps Fed, +0 RBI)</button>
+                        <button class="btn btn-secondary btn-xs" id="preset-rbi-hike">RBI Catch-Up Hike (+0 Fed, +75 bps RBI)</button>
+                        <button class="btn btn-secondary btn-xs" id="preset-global-tightening">Global Tightening (+100 bps Fed, +100 bps RBI)</button>
+                        <button class="btn btn-secondary btn-xs" id="preset-rbi-pivot">Emerging Market Outflow (+100 bps Fed, -50 bps RBI)</button>
+                    </div>
+                </div>
+
+                <div class="dashboard-grid">
+                    <div class="col-left glass-panel">
+                        <div class="panel-header">
+                            <h3>Pivot Controls</h3>
+                        </div>
+                        
+                        <div class="slider-card">
+                            <div class="slider-header">
+                                <span class="label-bold">Federal Reserve Pivot</span>
+                                <span class="badge badge-rose" id="val-fed-pivot-display">+0 bps</span>
+                            </div>
+                            <input type="range" id="slider-fed-pivot" min="-300" max="300" step="25" value="0">
+                            <div class="slider-limits">
+                                <span>-300 bps (Aggressive Cut)</span>
+                                <span>+300 bps (Aggressive Hike)</span>
+                            </div>
+                        </div>
+
+                        <div class="slider-card mt-4">
+                            <div class="slider-header">
+                                <span class="label-bold">RBI Policy Pivot</span>
+                                <span class="badge badge-cyan" id="val-rbi-pivot-display">+0 bps</span>
+                            </div>
+                            <input type="range" id="slider-rbi-pivot" min="-300" max="300" step="25" value="0">
+                            <div class="slider-limits">
+                                <span>-300 bps (Aggressive Cut)</span>
+                                <span>+300 bps (Aggressive Hike)</span>
+                            </div>
+                        </div>
+
+                        <div class="transmission-chain mt-4">
+                            <h4>Macroeconomic Transmission Output</h4>
+                            <div class="tx-row">
+                                <span>US 10Y Yield:</span>
+                                <span id="tx-us-yield">4.20%</span>
+                            </div>
+                            <div class="tx-row">
+                                <span>India 10Y G-Sec:</span>
+                                <span id="tx-inr-yield">7.00%</span>
+                            </div>
+                            <div class="tx-row">
+                                <span>Yield Spread (IN-US):</span>
+                                <span id="tx-spread">2.80%</span>
+                            </div>
+                            <div class="tx-row">
+                                <span>USDINR Spot:</span>
+                                <strong id="tx-spot" class="text-cyan">83.50</strong>
+                            </div>
+                            <div class="tx-row">
+                                <span>Rupee Change %:</span>
+                                <strong id="tx-spot-change" class="text-white">0.00%</strong>
+                            </div>
+                            <div class="tx-row">
+                                <span>USDINR Implied Vol:</span>
+                                <span id="tx-vol">6.00%</span>
+                            </div>
+                            <div class="tx-row">
+                                <span>Indian Sovereign Bond Price:</span>
+                                <span id="tx-bond-price">0.00%</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-right glass-panel">
+                        <div class="panel-header">
+                            <h3>Tranche Net Asset Value (NAV) Impact</h3>
+                        </div>
+                        <p class="description">Simulated impact on a $100M USD Initial Allocation</p>
+                        
+                        <div class="nav-stress-results">
+                            <!-- UNHEDGED NAV -->
+                            <div class="stress-nav-card" id="stress-card-unhedged">
+                                <div class="card-details">
+                                    <div class="title-row">
+                                        <h4>Tranche A: Unhedged G-Sec</h4>
+                                        <span class="pnl-badge" id="stress-unhedged-pnl-pct">0.00%</span>
+                                    </div>
+                                    <div class="nav-row">
+                                        <span class="nav-val" id="stress-unhedged-nav">$100,000,000</span>
+                                        <span class="pnl-val" id="stress-unhedged-pnl-usd">+$0</span>
+                                    </div>
+                                </div>
+                                <div class="progress-bar-container">
+                                    <div class="progress-bar bg-rose" id="stress-unhedged-progress" style="width: 100%;"></div>
+                                </div>
+                            </div>
+
+                            <!-- LINEAR HEDGED NAV -->
+                            <div class="stress-nav-card mt-4" id="stress-card-linear">
+                                <div class="card-details">
+                                    <div class="title-row">
+                                        <h4>Tranche B: Linear Hedged (Forward)</h4>
+                                        <span class="pnl-badge" id="stress-linear-pnl-pct">0.00%</span>
+                                    </div>
+                                    <div class="nav-row">
+                                        <span class="nav-val" id="stress-linear-nav">$100,000,000</span>
+                                        <span class="pnl-val" id="stress-linear-pnl-usd">+$0</span>
+                                    </div>
+                                </div>
+                                <div class="progress-bar-container">
+                                    <div class="progress-bar bg-cyan" id="stress-linear-progress" style="width: 100%;"></div>
+                                </div>
+                            </div>
+
+                            <!-- ASYMMETRIC HEDGED NAV -->
+                            <div class="stress-nav-card mt-4" id="stress-card-asymmetric">
+                                <div class="card-details">
+                                    <div class="title-row">
+                                        <h4>Tranche C: Asymmetric Hedged (Option)</h4>
+                                        <span class="pnl-badge" id="stress-asymmetric-pnl-pct">0.00%</span>
+                                    </div>
+                                    <div class="nav-row">
+                                        <span class="nav-val" id="stress-asymmetric-nav">$100,000,000</span>
+                                        <span class="pnl-val" id="stress-asymmetric-pnl-usd">+$0</span>
+                                    </div>
+                                </div>
+                                <div class="progress-bar-container">
+                                    <div class="progress-bar bg-green" id="stress-asymmetric-progress" style="style: width: 100%;"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="stress-analysis mt-4">
+                            <h4>Risk Desk Observations</h4>
+                            <ul class="observation-list" id="stress-observations">
+                                <li>Drag the sliders above to trigger a risk assessment...</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- FOOTER -->
+        <footer class="app-footer">
+            <p>Developed for FX & Fixed-Income relative value trading. Models tracks Covered Interest Rate Parity (CIRP) and Garman-Kohlhagen Option Pricing.</p>
+        </footer>
+    </div>
+    
+    <script src="js/app.js"></script>
+</body>
+</html>
